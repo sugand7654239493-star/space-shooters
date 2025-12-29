@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Space Shooter</title>
+<style>
+    body { margin: 0; overflow: hidden; background: black; }
+    canvas { display: block; margin: 0 auto; background: black; }
+
+    /* On-screen buttons for mobile */
+    .btn {
+        position: fixed;
+        bottom: 20px;
+        width: 60px;
+        height: 60px;
+        border-radius: 10px;
+        opacity: 0.7;
+        font-size: 24px;
+        text-align: center;
+        line-height: 60px;
+        color: white;
+        user-select: none;
+    }
+
+    #left { left: 20px; background: green; }
+    #right { left: 100px; background: green; }
+    #shoot { right: 20px; background: red; }
+    #restart { bottom: 100px; left: 50%; transform: translateX(-50%); background: orange; display:none; }
+</style>
+</head>
+<body>
+
+<canvas id="gameCanvas"></canvas>
+
+<!-- Mobile Buttons -->
+<div id="left" class="btn">◀</div>
+<div id="right" class="btn">▶</div>
+<div id="shoot" class="btn">⚡</div>
+<div id="restart" class="btn">🔄</div>
+
+<script>
+// --- Setup ---
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+let WIDTH = window.innerWidth;
+let HEIGHT = window.innerHeight;
+canvas.width = WIDTH;
+canvas.height = HEIGHT;
+
+// Load images
+const playerImg = new Image();
+playerImg.src = 'player_ship.png';
+
+const enemyImg = new Image();
+enemyImg.src = 'enemy_ship.png';
+
+// Game variables
+let player = { x: WIDTH/2-25, y: HEIGHT-80, w: 50, h: 50 };
+let playerSpeed = 6;
+let playerBullets = [];
+
+let enemies = [];
+let enemySpeed = 2;
+let enemyDirection = 1;
+let enemyBullets = [];
+let enemyBulletSpeed = 5;
+let enemyShootTimer = 0;
+
+let score = 0;
+let gameState = 'playing';
+
+// Mobile button flags
+let leftPressed = false;
+let rightPressed = false;
+let shootPressed = false;
+
+// --- Setup enemies ---
+function resetGame() {
+    player.x = WIDTH/2 - 25;
+    player.y = HEIGHT-80;
+    playerBullets = [];
+    enemyBullets = [];
+    enemies = [];
+    enemyDirection = 1;
+    score = 0;
+    gameState = 'playing';
+    document.getElementById('restart').style.display = 'none';
+
+    for(let row=0; row<2; row++){
+        for(let col=0; col<8; col++){
+            enemies.push({ x: 80 + col*80, y: 60 + row*60, w:40, h:40 });
+        }
+    }
+}
+
+// --- Touch/Click Events for Mobile Buttons ---
+const leftBtn = document.getElementById('left');
+const rightBtn = document.getElementById('right');
+const shootBtn = document.getElementById('shoot');
+const restartBtn = document.getElementById('restart');
+
+const setupButton = (btn, prop) => {
+    btn.addEventListener('touchstart', e=>{ e.preventDefault(); window[prop]=true; });
+    btn.addEventListener('touchend', e=>{ e.preventDefault(); window[prop]=false; });
+    btn.addEventListener('touchcancel', ()=>window[prop]=false);
+    btn.addEventListener('mousedown', ()=>window[prop]=true);
+    btn.addEventListener('mouseup', ()=>window[prop]=false);
+}
+
+setupButton(leftBtn,'leftPressed');
+setupButton(rightBtn,'rightPressed');
+setupButton(shootBtn,'shootPressed');
+
+// Restart button
+restartBtn.addEventListener('touchstart', ()=>{ if(gameState==='dead') resetGame(); });
+restartBtn.addEventListener('mousedown', ()=>{ if(gameState==='dead') resetGame(); });
+
+// Keyboard controls
+let keys = {};
+document.addEventListener('keydown', e=>keys[e.key] = true);
+document.addEventListener('keyup', e=>keys[e.key] = false);
+
+// --- Shooting function ---
+function shootLaser() {
+    playerBullets.push({ x: player.x + player.w/2 - 2, y: player.y, w: 5, h: 10 });
+}
+
+// --- Game Loop ---
+function gameLoop(){
+    ctx.clearRect(0,0,WIDTH,HEIGHT);
+
+    if(gameState === 'playing'){
+        // Player movement
+        if((keys['ArrowLeft'] || leftPressed) && player.x > 0) player.x -= playerSpeed;
+        if((keys['ArrowRight'] || rightPressed) && player.x + player.w < WIDTH) player.x += playerSpeed;
+        if((keys[' '] || shootPressed) && playerBullets.length < 5) shootLaser();
+
+        // Player bullets
+        for(let i=playerBullets.length-1; i>=0; i--){
+            playerBullets[i].y -= 8;
+            if(playerBullets[i].y + playerBullets[i].h < 0) playerBullets.splice(i,1);
+        }
+
+        // Enemy movement
+        let moveDown = false;
+        for(let e of enemies){
+            e.x += enemySpeed * enemyDirection;
+            if(e.x + e.w >= WIDTH || e.x <= 0) moveDown = true;
+        }
+        if(moveDown){
+            enemyDirection *= -1;
+            for(let e of enemies) e.y += 10;
+        }
+
+        // Enemy shooting
+        enemyShootTimer++;
+        if(enemyShootTimer > 50 && enemies.length > 0){
+            let shooter = enemies[Math.floor(Math.random()*enemies.length)];
+            enemyBullets.push({ x: shooter.x + shooter.w/2 - 3, y: shooter.y + shooter.h, w: 6, h: 12 });
+            enemyShootTimer = 0;
+        }
+
+        // Enemy bullets
+        for(let i=enemyBullets.length-1; i>=0; i--){
+            enemyBullets[i].y += enemyBulletSpeed;
+            if(enemyBullets[i].y > HEIGHT) enemyBullets.splice(i,1);
+            else if(
+                enemyBullets[i].x < player.x + player.w &&
+                enemyBullets[i].x + enemyBullets[i].w > player.x &&
+                enemyBullets[i].y < player.y + player.h &&
+                enemyBullets[i].y + enemyBullets[i].h > player.y
+            ){
+                gameState = 'dead';
+                restartBtn.style.display = 'block';
+            }
+        }
+
+        // Collisions
+        for(let i=enemies.length-1; i>=0; i--){
+            for(let j=playerBullets.length-1; j>=0; j--){
+                let e = enemies[i];
+                let b = playerBullets[j];
+                if(b.x < e.x+e.w && b.x+b.w>e.x && b.y<e.y+e.h && b.y+b.h>e.y){
+                    enemies.splice(i,1);
+                    playerBullets.splice(j,1);
+                    score++;
+                    break;
+                }
+            }
+        }
+    }
+
+    // --- Draw everything ---
+    ctx.drawImage(playerImg, player.x, player.y, player.w, player.h);
+    for(let e of enemies) ctx.drawImage(enemyImg, e.x, e.y, e.w, e.h);
+    for(let b of playerBullets){ ctx.fillStyle='white'; ctx.fillRect(b.x,b.y,b.w,b.h); }
+    for(let b of enemyBullets){ ctx.fillStyle='yellow'; ctx.fillRect(b.x,b.y,b.w,b.h); }
+
+    // Score
+    ctx.fillStyle='white';
+    ctx.font='24px Arial';
+    ctx.fillText('Score: '+score, 10, 30);
+
+    // Dead message
+    if(gameState==='dead'){
+        ctx.fillStyle='red';
+        ctx.font='64px Arial';
+        ctx.fillText('YOU DIED', WIDTH/2-120, HEIGHT/2-20);
+    }
+
+    requestAnimationFrame(gameLoop);
+}
+
+// Keyboard restart
+document.addEventListener('keydown', e=>{
+    if(e.key==='r' && gameState==='dead') resetGame();
+});
+
+resetGame();
+gameLoop();
+
+</script>
+</body>
+</html>
